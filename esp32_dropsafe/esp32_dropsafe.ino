@@ -11,6 +11,7 @@
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <HX711.h>
+#include <Preferences.h>
 #include <time.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -20,6 +21,7 @@
 HX711 scale;
 WiFiClientSecure secureClient;
 HTTPClient http;
+Preferences prefs;
 
 enum class LocalStatus { NORMAL, LOW_LEVEL, CRITICAL, FAULT };
 
@@ -368,7 +370,9 @@ void handleSerialCommands() {
     Serial.printf("raw=%ld units=%.2f\n", scale.read_average(5), scale.get_units(5));
   } else if (line == "tare") {
     scale.tare();
-    Serial.println("Tared. The load cell must have been unloaded.");
+    prefs.putLong("tareOffset", scale.get_offset());
+    Serial.printf("Tared and saved (offset %ld). The load cell must have been unloaded.\n",
+      scale.get_offset());
   } else if (line.startsWith("cal ")) {
     const float knownGrams = line.substring(4).toFloat();
     if (knownGrams <= 0.0f) {
@@ -385,6 +389,26 @@ void handleSerialCommands() {
   }
 }
 
+// ── Persistent tare ──────────────────────────────────────────────────────────
+// The HX711 has no non-volatile zero, so a boot tare captures whatever load is
+// hanging at power-up. Restoring the offset saved by 'tare' (rig empty) keeps
+// every boot calibrated even when the bag is already filled and attached.
+void applyStoredTare() {
+  prefs.begin("dropsafe", false);
+  if (prefs.isKey("tareOffset")) {
+    scale.set_offset(prefs.getLong("tareOffset"));
+    Serial.printf("Restored saved tare offset %ld.\n", scale.get_offset());
+    return;
+  }
+  if (!TARE_ON_BOOT) {
+    Serial.println("No saved tare. Send 'tare' with the rig empty.");
+    return;
+  }
+  delay(500);
+  scale.tare();
+  Serial.println("Boot tare applied for this session only. Send 'tare' with the rig empty to save a permanent zero.");
+}
+
 // ── Arduino lifecycle ────────────────────────────────────────────────────────
 void setup() {
   Serial.begin(115200);
@@ -395,10 +419,7 @@ void setup() {
 
   scale.begin(HX711_DT_PIN, HX711_SCK_PIN);
   scale.set_scale(CALIBRATION_FACTOR);
-  if (TARE_ON_BOOT) {
-    delay(500);
-    scale.tare();
-  }
+  applyStoredTare();
 
   startWifi();
   readAndUpdate();

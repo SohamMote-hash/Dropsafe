@@ -16,9 +16,9 @@
 // Calibrated on this rig: empty hanging assembly -> 0 mL, full bag (490-495 mL) -> ~492 mL.
 constexpr float CALIBRATION_FACTOR = 187.9f;
 
-// Only tare at boot when the load cell is UNLOADED. The dashboard subtracts
-// EMPTY_BAG_TARE_G from the gross weight, so taring with the bag attached would
-// double-count the bag.
+// Only used when no saved tare offset exists. Once 'tare' is sent with the rig
+// empty, that offset is stored in flash and reused on later boots, so powering
+// up with a filled bag attached no longer shifts every reading.
 constexpr bool TARE_ON_BOOT = true;
 
 // ── Fluid model (keep aligned with src/lib/calculations.ts and server/.env) ──
